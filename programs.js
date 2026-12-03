@@ -203,3 +203,49 @@ const TIPS = {
   plank: ["Локти под плечами, тело — прямая линия", "Ягодицы и пресс напряжены", "Дыши ровно, не задерживай дыхание", "Ошибки: провисшая поясница, таз слишком высоко"],
   core: ["Лёжа на спине, руки вдоль корпуса", "Подкручивай таз к груди, отрывая его от пола", "Опускай медленно, поясница прижата", "Ошибки: рывки ногами, отрыв поясницы"],
 };
+
+// картинки техники (2 кадра: старт и финиш) — открытая база free-exercise-db (Unlicense)
+const IMG_BASE = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/";
+const EX_IMG = {
+  "Приседания со штангой": "Barbell_Full_Squat", "Гоблет-присед с гантелей": "Goblet_Squat",
+  "Приседания с собственным весом": "Bodyweight_Squat", "Румынская тяга со штангой": "Romanian_Deadlift",
+  "Румынская тяга с гантелями": "Romanian_Deadlift", "Ягодичный мост": "Barbell_Glute_Bridge",
+  "Выпады с гантелями": "Dumbbell_Lunges", "Выпады назад": "Dumbbell_Rear_Lunge", "Жим ногами в тренажёре": "Leg_Press",
+  "Болгарские сплит-приседания": "Split_Squat_with_Dumbbells", "Сгибание ног в тренажёре": "Lying_Leg_Curls",
+  "Ягодичный мост на одной ноге": "Single_Leg_Glute_Bridge", "Жим штанги лёжа": "Barbell_Bench_Press_-_Medium_Grip",
+  "Жим гантелей лёжа": "Dumbbell_Bench_Press", "Отжимания": "Pushups", "Жим гантелей на наклонной скамье": "Incline_Dumbbell_Press",
+  "Отжимания с ногами на возвышении": "Decline_Push-Up", "Жим гантелей сидя": "Seated_Dumbbell_Press",
+  "Жим гантелей стоя": "Dumbbell_Shoulder_Press", "Пайк-отжимания": "Handstand_Push-Ups", "Тяга штанги в наклоне": "Bent_Over_Barbell_Row",
+  "Тяга гантели одной рукой": "One-Arm_Dumbbell_Row", "Австралийские подтягивания": "Inverted_Row",
+  "Тяга верхнего блока": "Wide-Grip_Lat_Pulldown", "Пуловер с гантелью": "Bent-Arm_Dumbbell_Pullover",
+  "Подтягивания или негативы": "Pullups", "Тяга горизонтального блока": "Seated_Cable_Rows",
+  "Тяга гантелей в наклоне": "Bent_Over_Two-Dumbbell_Row", "Тяга полотенца в дверном проёме": "Inverted_Row",
+  "Махи гантелями в стороны": "Side_Lateral_Raise", "Y-подъёмы рук лёжа на животе": "Superman",
+  "Тяга каната к лицу": "Face_Pull", "Обратные разведения с гантелями": "Seated_Bent-Over_Rear_Delt_Raise",
+  "Обратные разведения лёжа на животе": "Lying_Rear_Delt_Raise", "Сгибания рук с гантелями": "Dumbbell_Bicep_Curl",
+  "Сгибания рук с рюкзаком": "Dumbbell_Bicep_Curl", "Разгибания рук на блоке": "Triceps_Pushdown",
+  "Французский жим с гантелью": "Standing_Dumbbell_Triceps_Extension", "Обратные отжимания от стула": "Bench_Dips",
+  "Подъёмы на носки": "Standing_Calf_Raises", "Подъёмы на носки с гантелями": "Calf_Raise_On_A_Dumbbell", "Планка": "Plank",
+  "Обратные скручивания": "Reverse_Crunch", "Присед к скамье": "Dumbbell_Squat_To_A_Bench",
+  "Тяга гантели с упором в скамью": "One-Arm_Dumbbell_Row", "Жим гантелей лёжа нейтральным хватом": "Dumbbell_Bench_Press_with_Neutral_Grip",
+  "Отжимания от скамьи": "Incline_Push-Up", "Гакк-присед": "Hack_Squat", "Присед в Смите": "Smith_Machine_Squat",
+  "Гиперэкстензия": "Hyperextensions_Back_Extensions", "Становая тяга с трэп-грифом": "Trap_Bar_Deadlift",
+  "Зашагивания на скамью": "Dumbbell_Step_Ups", "Разгибание ног в тренажёре": "Leg_Extensions", "Сгибание ног сидя": "Seated_Leg_Curl",
+  "Жим в тренажёре от груди": "Leverage_Chest_Press", "Отжимания на брусьях": "Dips_-_Chest_Version",
+  "Жим штанги на наклонной скамье": "Barbell_Incline_Bench_Press_-_Medium_Grip", "Жим в Смите на наклонной": "Smith_Machine_Incline_Bench_Press",
+  "Сведение рук в кроссовере": "Cable_Crossover", "Жим штанги стоя": "Standing_Military_Press",
+  "Жим в тренажёре на плечи": "Leverage_Shoulder_Press", "Жим Арнольда": "Arnold_Dumbbell_Press",
+  "Тяга в тренажёре с упором в грудь": "Leverage_Iso_Row", "Тяга Т-грифа": "T-Bar_Row_with_Handle", "Подтягивания": "Pullups",
+  "Тяга верхнего блока узким хватом": "Close-Grip_Front_Lat_Pulldown", "Подтягивания в гравитроне": "Band_Assisted_Pull-Up",
+  "Тяга в тренажёре сидя": "Leverage_High_Row", "Махи в стороны в кроссовере": "Cable_Seated_Lateral_Raise",
+  "Махи в тренажёре": "Cable_Seated_Lateral_Raise", "Обратные разведения в тренажёре": "Reverse_Machine_Flyes",
+  "Сгибания со штангой": "Barbell_Curl", "Молотковые сгибания": "Hammer_Curls", "Сгибания на блоке": "Standing_Biceps_Cable_Curl",
+  "Разгибание из-за головы на блоке": "Cable_Rope_Overhead_Triceps_Extension", "Подъёмы на носки сидя": "Seated_Calf_Raise",
+  "Подъёмы на носки в жиме ногами": "Calf_Press_On_The_Leg_Press_Machine", "Боковая планка": "Side_Bridge",
+  "Скручивания на блоке": "Cable_Crunch", "Подъёмы ног в висе": "Hanging_Leg_Raise",
+};
+function exImages(name) {
+  let id = EX_IMG[name];
+  if (!id) { const k = Object.keys(EX_IMG).sort((a, b) => b.length - a.length).find(k => name.startsWith(k)); id = k && EX_IMG[k]; }
+  return id ? [0, 1].map(i => `${IMG_BASE}${id}/${i}.jpg`) : [];
+}

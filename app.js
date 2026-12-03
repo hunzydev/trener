@@ -185,6 +185,20 @@ function finishOnboarding() {
 }
 
 // ============================================================ сегодня
+let weekOff = 0;
+function daySheet(date, nextPlan) {
+  const ws = doneWorkouts().filter(w => w.date === date);
+  if (ws.length === 1) return workoutSheet(ws[0]);
+  const isToday = date === todayIso(), future = date > todayIso();
+  let body;
+  if (ws.length) body = ws.map(w => `<div class="card" style="background:var(--card2)" data-id="${w.id}"><b>${esc(w.title)}</b><div class="sub">${w.exercises.map(e => esc(e.name)).join(" · ")}</div></div>`).join("");
+  else if (future || isToday) body = `<div class="sub">Тренировки ещё нет. Когда пойдёшь в зал, будет: <b>${esc(nextPlan.title)}</b>.</div>`;
+  else body = `<div class="sub">В этот день тренировки не было.</div>`;
+  sheet(`<h3>${longDate(date)}</h3>${body}<div class="btns"><button class="btn ghost" id="c">Закрыть</button></div>`, el => {
+    $("#c", el).onclick = closeSheet;
+    el.querySelectorAll("[data-id]").forEach(c => c.onclick = () => { closeSheet(); setTimeout(() => workoutSheet(S.workouts.find(w => w.id === +c.dataset.id)), 250); });
+  });
+}
 function renderToday(app) {
   const p = S.profile, day = nextDay(), ws = weekStats();
   const hour = new Date().getHours();
@@ -192,11 +206,15 @@ function renderToday(app) {
   const doneToday = doneWorkouts().find(w => w.date === todayIso());
   const doneDates = new Set(doneWorkouts().map(w => w.date));
   let week = "";
+  const mon = new Date(ws.monday); mon.setDate(mon.getDate() + 7 * weekOff);
   for (let i = 0; i < 7; i++) {
-    const d = new Date(ws.monday); d.setDate(ws.monday.getDate() + i);
+    const d = new Date(mon); d.setDate(mon.getDate() + i);
     const cls = ["day", iso(d) === todayIso() ? "today" : "", doneDates.has(iso(d)) ? "done" : ""].join(" ");
-    week += `<div class="${cls}">${WD[i]}<b>${d.getDate()}</b></div>`;
+    week += `<button class="${cls}" data-day="${iso(d)}">${WD[i]}<b>${d.getDate()}</b></button>`;
   }
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+  const fmtD = d => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", "");
+  const weekNav = `<div class="week-nav"><button id="wprev">‹</button><span>${weekOff === 0 ? "Эта неделя" : `${fmtD(mon)} – ${fmtD(sun)}`}</span><button id="wnext" ${weekOff >= 0 ? "disabled" : ""}>›</button></div>`;
   let main;
   if (S.active) {
     main = `<div class="card hero"><div class="tag accent">Идёт тренировка</div><h2 style="margin:10px 0 4px">${esc(S.active.title)}</h2>
@@ -215,17 +233,21 @@ function renderToday(app) {
     <h2 style="margin:10px 0 2px">${esc(day.title)}</h2><div class="sub">${day.exercises.length} упражнений · ~${Math.round(day.exercises.reduce((a, e) => a + e.sets * (e.rest / 60 + 1), 0) + 8)} мин</div></div></div>
     <ul class="ex-list">${day.exercises.map((e, i) => {
       const sg = suggestion(e, lastSets(e.name));
-      return `<li><div class="num">${i + 1}</div><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${repsLabel(e)} · ${esc(sg.text)}</div></div></li>`;
+      return `<li data-ex="${i}"><div class="num">${i + 1}</div><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${repsLabel(e)} · ${esc(sg.text)}</div></div><div class="chev">›</div></li>`;
     }).join("")}</ul>
     ${day.finisher ? `<div class="sub" style="margin-top:8px">➕ ${esc(day.finisher)}</div>` : ""}
     ${!main ? `<div class="btns"><button class="btn" id="start">Начать тренировку</button></div>` : ""}
   </div>`;
   app.innerHTML = `<div class="sub">${longDate(todayIso())}</div><h1>${hello}${p.name ? ", " + esc(p.name) : ""}</h1>
-    <div class="week">${week}</div>
+    ${weekNav}<div class="week">${week}</div>
     <div class="sub">На этой неделе ${ws.done} из ${ws.plan}${ws.streak ? ` · серия ${ws.streak} нед. 🔥` : ""}</div>
     ${main}${S.active ? "" : plan}
     <p class="note">Разминка 5–7 минут перед тренировкой. Последние 1–2 повтора — тяжело, но с чистой техникой. Боль в суставах — повод остановиться.</p>`;
   $("#start") && ($("#start").onclick = () => startWorkout());
+  app.querySelectorAll("[data-ex]").forEach(li => li.onclick = () => tipsSheet(day.exercises[+li.dataset.ex]));
+  app.querySelectorAll("[data-day]").forEach(b => b.onclick = () => daySheet(b.dataset.day, day));
+  $("#wprev").onclick = () => { weekOff--; render(); };
+  $("#wnext").onclick = () => { if (weekOff < 0) { weekOff++; render(); } };
   $("#resume") && ($("#resume").onclick = () => { S.active.open = true; save(); render(); });
 }
 
@@ -280,7 +302,7 @@ function exCard(e, i) {
   const best = bestWeight(e.name, w.id);
   const unitLbl = e.unit === "time" ? "сек" : "повт";
   el.innerHTML = `<div class="row between" style="align-items:flex-start">
-      <div class="grow"><div class="ex-title">${esc(e.name)}</div><div class="ex-meta">${esc(e.muscle || "")} · ${repsLabel(e)} · отдых ${mmss(e.rest)}</div></div>
+      <div class="grow" data-a="tips2"><div class="ex-title">${esc(e.name)} <span class="chev">›</span></div><div class="ex-meta">${esc(e.muscle || "")} · ${repsLabel(e)} · отдых ${mmss(e.rest)}</div></div>
       <button class="icon-btn" data-a="tips" title="Техника">?</button><button class="icon-btn" data-a="swap" title="Заменить">⇄</button></div>
     <div class="hint">${esc(sg.text)}</div>${warmTxt ? `<div class="warm">${warmTxt}</div>` : ""}
     <table class="sets"><thead><tr><th>#</th><th>Прошлый</th>${e.unit === "kg" ? "<th>кг</th>" : ""}<th>${unitLbl}</th><th></th></tr></thead><tbody>
@@ -303,6 +325,7 @@ function exCard(e, i) {
   el.querySelector("[data-a=add]").onclick = () => { const l = e.log[e.log.length - 1] || {}; e.log.push({ w: null, reps: null, done: false, pw: l.w ?? l.pw, pr: l.reps ?? l.pr }); save(); el.replaceWith(exCard(e, i)); };
   el.querySelector("[data-a=del]").onclick = () => { const j = e.log.map(s => s.done).lastIndexOf(false); if (j >= 0) e.log.splice(j, 1); else if (e.log.length) e.log.pop(); save(); el.replaceWith(exCard(e, i)); };
   el.querySelector("[data-a=tips]").onclick = () => tipsSheet(e);
+  el.querySelector("[data-a=tips2]").onclick = () => tipsSheet(e);
   el.querySelector("[data-a=swap]").onclick = () => swapSheet(e, i, el);
   return el;
 }
@@ -334,11 +357,16 @@ function toggleSet(e, j, el) {
 
 function tipsSheet(e) {
   const tips = TIPS[e.pattern] || ["Ровная спина, контролируемое движение без рывков", "Опускание 2–3 секунды, полная комфортная амплитуда", "Выдох на усилии"];
-  sheet(`<h3>${esc(e.name)}</h3><div class="tag">${esc(e.muscle || "")}</div>
+  const imgs = exImages(e.name);
+  sheet(`<h3>${esc(e.name)}</h3>${imgs.length ? `<div class="ex-anim">${imgs.map((u, k) => `<img src="${u}" alt="" class="${k ? "" : "on"}" onerror="this.parentNode.remove()">`).join("")}<div class="ex-anim-l">Старт ⇄ финиш</div></div>` : ""}<div class="tag">${esc(e.muscle || "")}</div>
     <ul style="padding-left:20px;line-height:1.55">${tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
     ${S.profile.injuries ? `<p class="sub">У тебя отмечено: «${esc(S.profile.injuries)}». Работай в комфортной амплитуде, при боли — прекрати упражнение.</p>` : ""}
     <p class="note">Общие рекомендации, не медицинский совет.</p>
-    <div class="btns"><button class="btn ghost" id="c">Понятно</button></div>`, el => $("#c", el).onclick = closeSheet);
+    <div class="btns"><button class="btn ghost" id="c">Понятно</button></div>`, el => {
+    $("#c", el).onclick = closeSheet;
+    const fr = el.querySelectorAll(".ex-anim img"); let k = 0;
+    if (fr.length === 2) { const t = setInterval(() => { if (!el.isConnected) return clearInterval(t); fr[k].classList.remove("on"); k ^= 1; fr[k].classList.add("on"); }, 1100); }
+  });
 }
 
 function swapSheet(e, i, el) {
@@ -822,3 +850,16 @@ async function toggleMic() {
 // ============================================================ старт
 render();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+// iPhone (иконка на экране «Домой»): iOS иногда отдаёт высоту окна без полосы статуса,
+// и снизу остаётся пустое место. Растягиваем экран на всю физическую высоту.
+function fitScreen() {
+  const portrait = matchMedia("(orientation: portrait)").matches;
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const b = document.body.style;
+  if (standalone && portrait && screen.height - innerHeight > 10) { b.bottom = "auto"; b.height = screen.height + "px"; }
+  else { b.bottom = ""; b.height = ""; }
+}
+fitScreen();
+addEventListener("resize", fitScreen);
+addEventListener("orientationchange", () => setTimeout(fitScreen, 300));
