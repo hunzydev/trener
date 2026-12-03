@@ -7,7 +7,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); height: 100%; overflow: hidden; }
 /* экран = прокручиваемая область + нижняя панель в потоке: панель стоит на месте на всех вкладках */
-body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+body { display: flex; flex-direction: column; position: fixed; top: 0; left: 0; right: 0; bottom: 0; height: auto; }
 body { font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased; overscroll-behavior-y: none; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
@@ -43,7 +43,7 @@ h2 { font-size: 20px; margin: 22px 0 10px; }
 
 .tabs { flex: none; display: flex; background: rgba(13,15,18,.92);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line);
-  padding: 6px 0 calc(var(--safe-bottom) + 6px); z-index: 20; }
+  padding: 6px 0 max(calc(var(--safe-bottom) - 8px), 8px); z-index: 20; }
 .tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--muted); padding: 4px 0; }
 .tabs svg { width: 26px; height: 26px; fill: currentColor; }
 .tabs button.on { color: var(--accent); }
