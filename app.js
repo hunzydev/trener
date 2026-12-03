@@ -25,7 +25,8 @@ function trainDays() {
   const p = S.profile;
   return p.train_days && p.train_days.length ? p.train_days : (DEFAULT_DAYS[p.days || 3] || [0, 2, 4]);
 }
-const isTrainDay = (d = new Date()) => trainDays().includes(wdIdx(d));
+// день тренировки выбирает сам пользователь: любой день можно тренироваться
+const isTrainDay = () => true;
 function prog() { return program(S.profile.days || 3, S.profile.split || "auto"); }
 function nextDay() { const p = prog(); return buildDay(p[(S.profile.rotation || 0) % p.length], S.profile); }
 const doneWorkouts = () => S.workouts.filter(w => w.finished);
@@ -49,7 +50,7 @@ function volume(w) { let v = 0; for (const e of w.exercises) for (const s of e.l
 function setCount(w) { let n = 0; for (const e of w.exercises) n += e.log.filter(s => s.done).length; return n; }
 
 function weekStats() {
-  const plan = trainDays().length;
+  const plan = S.profile.days || 3;
   const now = new Date(); const monday = new Date(now); monday.setDate(now.getDate() - wdIdx(now));
   const days = new Set(doneWorkouts().map(w => w.date));
   const count = start => { let c = 0; for (let i = 0; i < 7; i++) { const d = new Date(start); d.setDate(start.getDate() + i); if (days.has(iso(d))) c++; } return c; };
@@ -87,7 +88,7 @@ function render() {
   if (S.active && S.active.open) { tabs.classList.add("hidden"); return renderWorkout(app); }
   tabs.classList.remove("hidden");
   tabs.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  ({ today: renderToday, history: renderHistory, progress: renderProgress, profile: renderProfile })[tab](app);
+  ({ today: renderToday, coach: renderCoach, history: renderHistory, progress: renderProgress, profile: renderProfile })[tab](app);
 }
 
 // ============================================================ анкета
@@ -158,7 +159,7 @@ function renderToday(app) {
   let week = "";
   for (let i = 0; i < 7; i++) {
     const d = new Date(ws.monday); d.setDate(ws.monday.getDate() + i);
-    const cls = ["day", trainDays().includes(i) ? "train" : "", iso(d) === todayIso() ? "today" : "", doneDates.has(iso(d)) ? "done" : ""].join(" ");
+    const cls = ["day", iso(d) === todayIso() ? "today" : "", doneDates.has(iso(d)) ? "done" : ""].join(" ");
     week += `<div class="${cls}">${WD[i]}<b>${d.getDate()}</b></div>`;
   }
   let main;
@@ -516,11 +517,10 @@ function renderProfile(app) {
     ["goal", "Цель", esc(GOALS[p.goal] || "—")], ["experience", "Опыт", esc(LEVELS[p.experience] || "—")], ["equipment", "Где", esc(EQUIP[p.equipment] || "—")],
     ["injuries", "Травмы", v(p.injuries) === "—" ? "нет" : v(p.injuries)],
   ];
-  const td = trainDays();
   app.innerHTML = `<h1>Профиль</h1>
     <div class="card">${rows.map(([k, l, val]) => `<div class="list-item" data-k="${k}"><span>${l}</span><span class="v">${val} ›</span></div>`).join("")}</div>
-    <h2>График</h2><div class="card"><div class="sub" style="margin-bottom:10px">Дни тренировок</div>
-      <div class="chips">${WD.map((d, i) => `<button class="chip ${td.includes(i) ? "on" : ""}" data-d="${i}">${d}</button>`).join("")}</div>
+    <h2>Программа</h2><div class="card"><div class="sub" style="margin-bottom:10px">Сколько раз в неделю планируешь ходить (день выбираешь сам)</div>
+      <div class="chips">${[1, 2, 3, 4, 5, 6].map(n => `<button class="chip ${(p.days || 3) === n ? "on" : ""}" data-d="${n}">${n}</button>`).join("")}</div>
       <div class="sub" style="margin:16px 0 10px">Схема</div>
       <div class="chips">${Object.entries(SPLITS).map(([k, l]) => `<button class="chip ${(p.split || "auto") === k ? "on" : ""}" data-s="${k}">${l}</button>`).join("")}</div>
       <div class="sub" style="margin-top:12px">По кругу: ${prog().map(k => DAYS[k][0]).join(" → ")}. Следующая: <b style="color:var(--text)">${esc(nextDay().title)}</b></div>
@@ -534,9 +534,7 @@ function renderProfile(app) {
     <input type="file" id="impf" accept="application/json,.json" class="hidden">`;
   app.querySelectorAll("[data-k]").forEach(r => r.onclick = () => editField(r.dataset.k));
   app.querySelectorAll("[data-d]").forEach(b => b.onclick = () => {
-    const d = +b.dataset.d; let s = new Set(trainDays()); s.has(d) ? s.delete(d) : s.add(d);
-    if (!s.size) return toast("Нужен хотя бы один день");
-    p.train_days = [...s].sort(); p.days = s.size; save(); render();
+    const n = +b.dataset.d; if (n !== p.days) { p.days = n; p.rotation = 0; } save(); render();
   });
   app.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { p.split = b.dataset.s; p.rotation = 0; save(); render(); toast("Схема изменена"); });
   $("#exp").onclick = exportData;
@@ -547,7 +545,11 @@ function renderProfile(app) {
 
 function editField(k) {
   const p = S.profile;
-  const st = STEPS.find(s => s.k === k) || { k, q: "Имя", type: "text", ph: "Как к тебе обращаться" };
+  const EXTRA = {
+    name: { k, q: "Имя", type: "text", ph: "Как к тебе обращаться" },
+    body_fat: { k, q: "Жир, %", type: "num", min: 3, max: 60, ph: "18" },
+  };
+  const st = STEPS.find(s => s.k === k) || EXTRA[k] || { k, q: k, type: "text" };
   if (st.opts) {
     return sheet(`<h3>${esc(st.q)}</h3><div class="btns">${Object.entries(st.opts).map(([kk, l]) => `<button class="btn ${String(p[k]) === kk ? "" : "ghost"}" data-v="${kk}">${esc(l)}</button>`).join("")}</div>`,
       el => el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { p[k] = b.dataset.v; save(); closeSheet(); render(); }));
@@ -588,6 +590,188 @@ function importData(ev) {
       S = Object.assign(blank(), d); save(); render(); toast("Восстановлено ✅");
     });
   }).catch(() => toast("Это не похоже на копию Тренера"));
+}
+
+// ============================================================ тренер (Claude через сервер на телефоне)
+const API_SRC = "https://api.github.com/repos/hunzydev/trener-api/contents/api.json";
+async function discoverUrl() {
+  const r = await fetch(API_SRC + "?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error("discover");
+  const j = await r.json();
+  const data = JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\s/g, "")))));
+  if (!data.url) throw new Error("nourl");
+  S.api = Object.assign(S.api || {}, { url: data.url }); save();
+  return data.url;
+}
+async function api(path, body, retried) {
+  if (!S.api || !S.api.key) throw new Error("Нет кода доступа");
+  const url = S.api.url || await discoverUrl();
+  let r;
+  try {
+    r = await fetch(url + path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", "X-Key": S.api.key },
+      body: body ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    if (!retried) { S.api.url = ""; return api(path, body, true); }
+    throw new Error("Сервер на телефоне не отвечает. Проверь, что Samsung включён и в сети.");
+  }
+  if ([502, 503, 504, 530, 404].includes(r.status) && !retried && !(await r.clone().json().catch(() => null))?.error) {
+    S.api.url = ""; return api(path, body, true);
+  }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error("Неверный код доступа. Возьми его у бота командой /app");
+  if (!r.ok) throw new Error(j.error || "Ошибка сервера " + r.status);
+  return j;
+}
+
+function coachContext() {
+  const p = S.profile;
+  const b = S.body.slice(-5).map(x => `${x.date}: ` + Object.entries(x).filter(([k]) => k !== "date").map(([k, v]) => `${k}=${v}`).join(", ")).join("; ");
+  const ws = doneWorkouts().slice(-6).map(w => `${w.date} ${w.title}: ` + w.exercises.map(e => `${e.name} ${e.log.map(s => e.unit === "kg" ? `${fmtW(s.w)}×${s.reps}` : s.reps).join(",")}`).join("; ")).join("\n");
+  const nd = nextDay();
+  return `Сегодня ${todayIso()}.
+Анкета: возраст ${p.age || "?"}, пол ${p.sex === "f" ? "ж" : p.sex === "m" ? "м" : "?"}, рост ${p.height || "?"} см, вес ${p.weight || "?"} кг, жир ${p.body_fat || "?"}%, цель: ${GOALS[p.goal] || "?"}, опыт: ${LEVELS[p.experience] || "?"}, где: ${EQUIP[p.equipment] || "?"}, тренировок в неделю: ${p.days || "?"}, травмы: ${p.injuries || "нет"}.
+Замеры тела: ${b || "нет"}.
+Следующая тренировка по программе (${nd.title}): ${nd.exercises.map(e => `${e.name} ${repsLabel(e)}`).join("; ")}.
+Недавние тренировки:
+${ws || "пока нет"}`;
+}
+
+function applyProfile(pu) {
+  if (!pu) return [];
+  const p = S.profile, changed = [];
+  const lim = { age: [10, 100], height: [120, 230], weight: [30, 300], body_fat: [3, 60], days_per_week: [1, 7] };
+  for (const k in lim) { const v = pu[k]; if (v >= lim[k][0] && v <= lim[k][1]) { const key = k === "days_per_week" ? "days" : k; if (p[key] !== v) { p[key] = v; changed.push(key); } } }
+  for (const [k, m] of [["goal", GOALS], ["experience", LEVELS], ["equipment", EQUIP]]) if (pu[k] && m[pu[k]] && p[k] !== pu[k]) { p[k] = pu[k]; changed.push(k); }
+  if (pu.injuries) { const v = /^нет$/i.test(pu.injuries) ? "" : pu.injuries; if (p.injuries !== v) { p.injuries = v; changed.push("injuries"); } }
+  if (changed.includes("weight") || changed.includes("body_fat")) addBody(Object.fromEntries(["weight", "body_fat"].filter(k => changed.includes(k)).map(k => [k, p[k]])));
+  save(); return changed;
+}
+
+const QUICK = ["Что делать сегодня?", "Составь план на неделю", "Как быстрее прогрессировать?", "Что есть до и после зала?", "Чем заменить упражнение?"];
+let busy = false, recorder = null;
+function renderCoach(app) {
+  S.chat = S.chat || [];
+  if (!S.api || !S.api.key) {
+    app.innerHTML = `<h1>Тренер</h1><div class="sub">Чат с ИИ-тренером, чтение анализа тела по фото и голос</div>
+      <div class="card"><b>Подключение</b><p class="sub">Напиши своему Telegram-боту-тренеру команду <b style="color:var(--text)">/app</b> — он пришлёт код доступа. Введи его здесь один раз.</p>
+      <div class="field"><input id="code" placeholder="Код, например K7MZ4QXA" autocapitalize="characters" autocomplete="off"></div>
+      <button class="btn" id="link">Подключить</button></div>
+      <p class="note">ИИ работает через твой Samsung: ключ Claude хранится только там. Это общие рекомендации, не медицинский совет.</p>`;
+    $("#link").onclick = async () => {
+      const key = $("#code").value.trim().toUpperCase().replace(/\s/g, "");
+      if (key.length < 6) return toast("Введи код из бота");
+      S.api = { key, url: "" }; save();
+      $("#link").textContent = "Проверяю…";
+      try {
+        await discoverUrl();
+        const pong = await api("/ping");
+        if (!pong.auth) { S.api = null; save(); render(); return toast("Код не подошёл, проверь в боте /app"); }
+        toast("Подключено ✅"); render();
+      } catch (e) { S.api = { key, url: "" }; save(); render(); toast("Код сохранён, но сервер сейчас не отвечает. Попробуй позже."); }
+    };
+    return;
+  }
+  const msgs = S.chat.slice(-60).map(m => m.img
+    ? `<div class="msg me"><img src="${m.img}" alt="фото"></div>`
+    : `<div class="msg ${m.role === "user" ? "me" : m.role === "sys" ? "sys" : "bot"}">${esc(m.content)}</div>`).join("");
+  app.innerHTML = `<div class="row between"><h1>Тренер</h1><button class="btn sm ghost" id="clr">Очистить</button></div>
+    <div class="chat" id="chat">${msgs || `<div class="msg bot">Привет! Я твой тренер 💪 Спрашивай что угодно про тренировки, питание и восстановление.
+
+📷 Пришли фото анализа тела (InBody, весы) — заберу все цифры в профиль.
+🎤 Можно голосом.</div>`}${busy ? `<div class="msg bot typing"><span></span><span></span><span></span></div>` : ""}</div>
+    <div class="composer"><div class="quick">${QUICK.map(q => `<button>${esc(q)}</button>`).join("")}</div>
+      <div class="in"><button class="round" id="photo" title="Фото анализа">📷</button>
+      <textarea id="txt" rows="1" placeholder="Спроси тренера…"></textarea>
+      <button class="round ${recorder ? "rec" : ""}" id="mic" title="Голос">🎤</button><button class="round send" id="send">↑</button></div></div>
+    <input type="file" id="pf" accept="image/*" class="hidden">`;
+  requestAnimationFrame(() => scrollTo(0, document.body.scrollHeight));
+  const ta = $("#txt");
+  ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; };
+  $("#send").onclick = () => sendChat(ta.value);
+  app.querySelectorAll(".quick button").forEach(b => b.onclick = () => sendChat(b.textContent));
+  $("#clr").onclick = () => confirmSheet("Очистить переписку?", "Очистить", () => { S.chat = []; save(); render(); }, true);
+  $("#photo").onclick = () => $("#pf").click();
+  $("#pf").onchange = e => e.target.files[0] && sendPhoto(e.target.files[0]);
+  $("#mic").onclick = toggleMic;
+}
+
+async function sendChat(text) {
+  text = (text || "").trim();
+  if (!text || busy) return;
+  const hist = S.chat.filter(m => (m.role === "user" || m.role === "assistant") && !m.img).slice(-10).map(m => ({ role: m.role, content: m.content }));
+  S.chat.push({ role: "user", content: text }); busy = true; save(); render();
+  try {
+    const r = await api("/chat", { text, context: coachContext(), history: hist });
+    const changed = applyProfile(r.profile);
+    S.chat.push({ role: "assistant", content: r.reply });
+    if (changed.length) S.chat.push({ role: "sys", content: "👤 Обновил профиль" });
+  } catch (e) { S.chat.push({ role: "sys", content: "⚠️ " + e.message }); }
+  busy = false; save(); if (tab === "coach") render();
+}
+
+function shrinkImage(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const img = new Image(); img.onerror = rej;
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+const BODY_NAMES = { weight: ["Вес", "кг"], body_fat: ["Жир", "%"], muscle_mass: ["Мышцы", "кг"], fat_mass: ["Масса жира", "кг"], bmi: ["ИМТ", ""],
+  visceral_fat: ["Висцеральный жир", ""], water: ["Вода", ""], bmr: ["Базовый обмен", "ккал"], protein: ["Белок", ""], bone_mass: ["Кости", "кг"],
+  metabolic_age: ["Метаболический возраст", ""], height: ["Рост", "см"], age: ["Возраст", ""] };
+async function sendPhoto(file) {
+  if (busy) return;
+  let dataUrl;
+  try { dataUrl = await shrinkImage(file); } catch { return toast("Не открыл картинку"); }
+  const thumb = await shrinkImage(file, 360).catch(() => null);
+  S.chat.push({ role: "user", img: thumb || dataUrl, content: "[фото анализа]" }); busy = true; save(); render();
+  try {
+    const r = await api("/body", { image: dataUrl.split(",")[1], media_type: "image/jpeg" });
+    if (!r.found) S.chat.push({ role: "assistant", content: "Не вижу на фото анализа тела 🤔 Пришли чётче или напиши цифры текстом." });
+    else {
+      const rec = {};
+      if (r.weight >= 30 && r.weight <= 300) { rec.weight = r.weight; S.profile.weight = r.weight; }
+      if (r.body_fat >= 3 && r.body_fat <= 60) { rec.body_fat = r.body_fat; S.profile.body_fat = r.body_fat; }
+      if (r.height >= 120 && r.height <= 230) S.profile.height = r.height;
+      if (r.age >= 10 && r.age <= 100) S.profile.age = r.age;
+      for (const [k, to] of [["muscle_mass", "muscle"], ["fat_mass", "fat_mass"], ["bmi", "bmi"], ["visceral_fat", "visceral"], ["water", "water"], ["bmr", "bmr"], ["protein", "protein"], ["bone_mass", "bone"], ["metabolic_age", "metabolic_age"]])
+        if (r[k] > 0) rec[to] = r[k];
+      if (Object.keys(rec).length) addBody(rec);
+      const lines = Object.keys(BODY_NAMES).filter(k => r[k] > 0).map(k => `${BODY_NAMES[k][0]}: ${fmtW(r[k])} ${BODY_NAMES[k][1]}`.trim());
+      S.chat.push({ role: "assistant", content: `📋 Записал из анализа:\n${lines.join("\n")}\n\n${r.summary || ""}\n\nЕсли цифра прочиталась неверно — напиши правильную, например «жир 17%».` });
+    }
+  } catch (e) { S.chat.push({ role: "sys", content: "⚠️ " + e.message }); }
+  busy = false; save(); if (tab === "coach") render();
+}
+
+async function toggleMic() {
+  if (recorder) { recorder.stop(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) return toast("Голос не поддерживается на этом устройстве");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast("Нет доступа к микрофону"); }
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  const chunks = [];
+  recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    const mt = recorder.mimeType || type; recorder = null; render();
+    const blob = new Blob(chunks, { type: mt });
+    if (blob.size < 2000) return toast("Слишком коротко");
+    const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(",")[1]); fr.readAsDataURL(blob); });
+    toast("Распознаю…");
+    try {
+      const r = await api("/voice", { audio: b64, ext: mt.includes("mp4") ? "m4a" : "webm" });
+      if (!r.text) return toast("Ничего не разобрал, скажи ещё раз");
+      sendChat(r.text);
+    } catch (e) { toast(e.message, 3500); }
+  };
+  recorder.start(); render(); toast("Говори… нажми 🎤 ещё раз, чтобы отправить", 2500);
 }
 
 // ============================================================ старт
