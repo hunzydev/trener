@@ -9,7 +9,28 @@ function load() {
 }
 function blank() { return { profile: {}, workouts: [], active: null, body: [], v: 1 }; }
 let S = load();
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); scheduleSync(); }
+// копия данных на Samsung: при переустановке приложения всё восстанавливается по коду
+let syncT = null;
+function scheduleSync() {
+  if (!S.api || !S.api.key) return;
+  clearTimeout(syncT);
+  syncT = setTimeout(pushState, 4000);
+}
+async function pushState() {
+  const st = Object.assign({}, S); delete st.api; st.active = S.active ? Object.assign({}, S.active, { open: false }) : null;
+  try { await api("/state", { state: st }); S.lastSync = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); } catch {}
+}
+async function restoreFromServer(key) {
+  S.api = { key, url: "" };
+  await discoverUrl();
+  const st = await api("/state");
+  if (!st || !st.profile || !st.profile.goal) throw new Error("На телефоне пока нет сохранённых данных");
+  const apiCfg = S.api;
+  S = Object.assign(blank(), st); S.api = apiCfg; save();
+  return S.workouts.length;
+}
+const scrollBox = () => document.getElementById("app");
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 const pad = n => String(n).padStart(2, "0");
@@ -79,7 +100,7 @@ function confirmSheet(text, okText, onOk, danger) {
     el => { $("#ok", el).onclick = () => { closeSheet(); onOk(); }; $("#no", el).onclick = closeSheet; });
 }
 
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); scrollTo(0, 0); });
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); scrollBox().scrollTo(0, 0); });
 
 function render() {
   const app = $("#app");
@@ -111,7 +132,8 @@ function renderOnboarding(app, editKey) {
   if (st.opts) body = `<div class="opts">${Object.entries(st.opts).map(([k, v]) => `<button class="opt ${String(val) === k ? "on" : ""}" data-v="${k}">${esc(v)}</button>`).join("")}</div>`;
   else body = `<input class="big" id="obin" ${st.type === "num" ? 'type="number" inputmode="decimal"' : 'type="text"'} placeholder="${esc(st.ph || "")}" value="${esc(val)}">`;
   app.innerHTML = `<div class="ob">
-    ${obStep === 0 ? `<h1>Привет! 💪</h1><p class="sub">Я твой тренер. Составлю план под тебя, буду вести записи подходов и показывать прогресс. Анкета на минуту.</p>` : ""}
+    ${obStep === 0 ? `<h1>Привет! 💪</h1><p class="sub">Я твой тренер. Составлю план под тебя, буду вести записи подходов и показывать прогресс. Анкета на минуту.</p>
+      <button class="btn ghost" id="restore" style="margin-top:8px">Уже пользовался? Восстановить данные</button>` : ""}
     <div class="progress"><i style="width:${(obStep / STEPS.length) * 100}%"></i></div>
     <div class="q">${esc(st.q)}</div>${body}
     ${st.note ? `<div class="note">${esc(st.note)}</div>` : ""}
@@ -137,6 +159,19 @@ function renderOnboarding(app, editKey) {
     } else next(raw);
   });
   $("#skip") && ($("#skip").onclick = () => next());
+  $("#restore") && ($("#restore").onclick = () => sheet(`<h3>Восстановить данные</h3>
+    <p class="sub">Напиши Telegram-боту-тренеру /app и введи код. Профиль, тренировки и замеры вернутся с Samsung.</p>
+    <div class="field"><input id="rc" placeholder="Код" autocapitalize="characters" autocomplete="off"></div>
+    <div class="btns"><button class="btn" id="go">Восстановить</button><button class="btn ghost" id="c">Отмена</button></div>`, el => {
+      $("#c", el).onclick = closeSheet;
+      $("#go", el).onclick = async () => {
+        const key = $("#rc", el).value.trim().toUpperCase().replace(/\s/g, "");
+        if (key.length < 6) return toast("Введи код из бота");
+        $("#go", el).textContent = "Восстанавливаю…";
+        try { const n = await restoreFromServer(key); closeSheet(); tab = "today"; render(); toast(`Восстановлено ✅ Тренировок: ${n}`); }
+        catch (e) { S.api = null; localStorage.setItem(KEY, JSON.stringify(S)); $("#go", el).textContent = "Восстановить"; toast(e.message, 3500); }
+      };
+    }));
   $("#none") && ($("#none").onclick = () => next(""));
   $("#back") && ($("#back").onclick = () => { obStep--; render(); });
 }
@@ -204,7 +239,7 @@ function startWorkout() {
       return Object.assign({}, e, { log: Array.from({ length: e.sets }, () => ({ w: null, reps: null, done: false, pw: sg.w, pr: sg.r })) });
     }),
   };
-  save(); render(); scrollTo(0, 0);
+  save(); render(); scrollBox().scrollTo(0, 0);
 }
 
 let woTick = null;
@@ -528,6 +563,7 @@ function renderProfile(app) {
     <h2>Данные</h2><div class="card">
       <div class="list-item" id="exp"><span>Сохранить резервную копию</span><span class="v">›</span></div>
       <div class="list-item" id="imp"><span>Восстановить из копии</span><span class="v">›</span></div>
+      <div class="list-item"><span>Копия на Samsung</span><span class="v">${S.api && S.api.key ? (S.lastSync ? "сохранено " + new Date(S.lastSync).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "включена") : "подключи вкладку «Тренер»"}</span></div>
       <div class="list-item" id="rst"><span style="color:var(--danger)">Стереть все данные</span><span class="v">›</span></div></div>
     <p class="note">Данные хранятся только на этом телефоне. Время от времени сохраняй резервную копию.<br><br>
     ℹ️ Приложение даёт общие рекомендации по тренировкам, это не медицинский совет. Если что-то болит или есть проблемы со здоровьем — посоветуйся с врачом.</p>
@@ -666,7 +702,16 @@ function renderCoach(app) {
         await discoverUrl();
         const pong = await api("/ping");
         if (!pong.auth) { S.api = null; save(); render(); return toast("Код не подошёл, проверь в боте /app"); }
-        toast("Подключено ✅"); render();
+        toast("Подключено ✅");
+        try {
+          const st = await api("/state");
+          if (st && st.profile && st.profile.goal && (st.workouts || []).length > S.workouts.length) {
+            confirmSheet(`На Samsung есть копия с ${st.workouts.length} тренировками. Загрузить её вместо данных на этом iPhone?`, "Загрузить копию", () => {
+              const a = S.api; S = Object.assign(blank(), st); S.api = a; save(); render(); toast("Данные восстановлены ✅");
+            });
+          } else pushState();
+        } catch {}
+        render();
       } catch (e) { S.api = { key, url: "" }; save(); render(); toast("Код сохранён, но сервер сейчас не отвечает. Попробуй позже."); }
     };
     return;
@@ -684,7 +729,7 @@ function renderCoach(app) {
       <textarea id="txt" rows="1" placeholder="Спроси тренера…"></textarea>
       <button class="round ${recorder ? "rec" : ""}" id="mic" title="Голос">🎤</button><button class="round send" id="send">↑</button></div></div>
     <input type="file" id="pf" accept="image/*" class="hidden">`;
-  requestAnimationFrame(() => scrollTo(0, document.body.scrollHeight));
+  requestAnimationFrame(() => scrollBox().scrollTo(0, scrollBox().scrollHeight));
   const ta = $("#txt");
   ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; };
   $("#send").onclick = () => sendChat(ta.value);
