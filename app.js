@@ -851,14 +851,12 @@ async function toggleMic() {
 render();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
-// iPhone (иконка на экране «Домой»): iOS иногда отдаёт высоту окна без полосы статуса,
-// и снизу остаётся пустое место. Растягиваем экран на всю физическую высоту.
+// iPhone (иконка на экране «Домой»): баг iOS 26+ — система отрезает низ окна и рисует там свою пустую полосу,
+// дотянуться до неё из страницы нельзя. Тогда убираем лишний отступ под «полоской Home», чтобы панель стояла как можно ниже.
 function fitScreen() {
-  const portrait = matchMedia("(orientation: portrait)").matches;
   const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-  const b = document.body.style;
-  if (standalone && portrait && screen.height - innerHeight > 10) { b.bottom = "auto"; b.height = screen.height + "px"; }
-  else { b.bottom = ""; b.height = ""; }
+  const portrait = matchMedia("(orientation: portrait)").matches;
+  document.body.classList.toggle("ios-gap", !!(standalone && portrait && screen.height - innerHeight > 10));
 }
 fitScreen();
 addEventListener("resize", fitScreen);
