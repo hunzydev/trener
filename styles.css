@@ -175,3 +175,19 @@ select.pick { width: 100%; padding: 12px; border-radius: 12px; background: var(-
 .ex-anim-l { position: absolute; right: 8px; bottom: 8px; font-size: 11px; background: rgba(0,0,0,.55); color: #fff; padding: 3px 8px; border-radius: 8px; }
 body.ios-gap { --safe-bottom: 0px; }
 body.ios-gap .tabs { padding-bottom: 4px; }
+
+.search { width: 100%; box-sizing: border-box; background: var(--card2); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 11px 12px; font: inherit; margin-bottom: 10px; }
+.chips.scroll-x { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.chips.scroll-x::-webkit-scrollbar { display: none; }
+.chips.scroll-x .chip { flex: none; }
+.lib-list { max-height: 46vh; overflow-y: auto; margin-top: 6px; border-radius: 14px; background: var(--card2); }
+.lib-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); color: var(--text); font: inherit; padding: 12px 14px; }
+.lib-item:first-child { border-top: 0; }
+.lib-item.own { color: var(--accent); }
+.btn:disabled { opacity: .35; }
+td.acts { white-space: nowrap; }
+.play { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--card2); color: var(--accent); font-size: 14px; margin-right: 6px; }
+.hold { text-align: center; }
+.hold-t { font-size: 72px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0; color: var(--accent); }
+.hold .bar { height: 6px; background: var(--card2); border-radius: 3px; overflow: hidden; margin: 12px 0 4px; }
+.hold .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 1s linear; }

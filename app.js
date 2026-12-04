@@ -303,7 +303,7 @@ function exCard(e, i) {
   const unitLbl = e.unit === "time" ? "сек" : "повт";
   el.innerHTML = `<div class="row between" style="align-items:flex-start">
       <div class="grow" data-a="tips2"><div class="ex-title">${esc(e.name)} <span class="chev">›</span></div><div class="ex-meta">${esc(e.muscle || "")} · ${repsLabel(e)} · отдых ${mmss(e.rest)}</div></div>
-      <button class="icon-btn" data-a="tips" title="Техника">?</button><button class="icon-btn" data-a="swap" title="Заменить">⇄</button></div>
+      <button class="icon-btn" data-a="tips" title="Техника">?</button><button class="icon-btn" data-a="menu" title="Ещё">⋯</button></div>
     <div class="hint">${esc(sg.text)}</div>${warmTxt ? `<div class="warm">${warmTxt}</div>` : ""}
     <table class="sets"><thead><tr><th>#</th><th>Прошлый</th>${e.unit === "kg" ? "<th>кг</th>" : ""}<th>${unitLbl}</th><th></th></tr></thead><tbody>
     ${e.log.map((s, j) => {
@@ -314,7 +314,7 @@ function exCard(e, i) {
         <td class="setno">${j + 1}${isPr ? '<div class="pr">PR</div>' : ""}</td><td class="prev">${prevTxt}</td>
         ${e.unit === "kg" ? `<td><input type="number" inputmode="decimal" data-f="w" value="${s.w ?? ""}" placeholder="${s.pw ? fmtW(s.pw) : (p ? fmtW(p.w) : "кг")}"></td>` : ""}
         <td><input type="number" inputmode="numeric" data-f="reps" value="${s.reps ?? ""}" placeholder="${s.pr || (p ? p.reps : e.lo)}"></td>
-        <td><button class="check" data-a="done">✓</button></td></tr>`;
+        <td class="acts">${e.unit === "time" && !s.done ? '<button class="play" data-a="hold" title="Старт таймера">▶</button>' : ""}<button class="check" data-a="done">✓</button></td></tr>`;
     }).join("")}</tbody></table>
     <div class="add-set"><button data-a="add">+ Подход</button><button data-a="del">− Подход</button></div>`;
   el.querySelectorAll("input").forEach(inp => inp.onchange = () => {
@@ -326,7 +326,8 @@ function exCard(e, i) {
   el.querySelector("[data-a=del]").onclick = () => { const j = e.log.map(s => s.done).lastIndexOf(false); if (j >= 0) e.log.splice(j, 1); else if (e.log.length) e.log.pop(); save(); el.replaceWith(exCard(e, i)); };
   el.querySelector("[data-a=tips]").onclick = () => tipsSheet(e);
   el.querySelector("[data-a=tips2]").onclick = () => tipsSheet(e);
-  el.querySelector("[data-a=swap]").onclick = () => swapSheet(e, i, el);
+  el.querySelector("[data-a=menu]").onclick = () => exMenu(e, S.active.exercises.indexOf(e));
+  el.querySelectorAll("[data-a=hold]").forEach(b => b.onclick = () => holdTimer(e, +b.closest("tr").dataset.j, el));
   return el;
 }
 
@@ -386,19 +387,96 @@ function swapSheet(e, i, el) {
     }));
 }
 
+let libGroup = null;
 function addExerciseSheet() {
-  const opts = [];
-  for (const pat in EX) { const [n, u] = EX[pat][eqIndex(S.profile.equipment)]; if (!opts.some(o => o[0] === n)) opts.push([n, u, pat]); }
-  sheet(`<h3>Добавить упражнение</h3><div class="btns">${opts.map((o, k) => `<button class="btn ghost" data-k="${k}">${esc(o[0])} <span class="muted small">· ${esc(MUSCLE[o[2]])}</span></button>`).join("")}</div>`,
-    sh => sh.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
-      const [name, unit, pattern] = opts[+b.dataset.k];
-      const [sets, lo, hi] = scheme(S.profile.goal, S.profile.experience, "a", unit);
-      const e = { name, unit, kind: "a", sets, lo, hi, pattern, muscle: MUSCLE[pattern], rest: 75 };
-      const sg = suggestion(e, lastSets(name));
-      e.log = Array.from({ length: sets }, () => ({ w: null, reps: null, done: false, pw: sg.w, pr: sg.r }));
-      S.active.exercises.push(e); save(); closeSheet(); render();
-      setTimeout(() => document.querySelector("#exs").lastElementChild.scrollIntoView({ behavior: "smooth" }), 100);
-    }));
+  const groups = Object.keys(LIB);
+  if (!libGroup) libGroup = groups[0];
+  sheet(`<div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Добавить упражнение</h3><button class="btn sm ghost" id="x">Отмена</button></div>
+    <input id="q" class="search" placeholder="Поиск или своё название…" autocomplete="off">
+    <div class="chips scroll-x" id="g">${groups.map(g => `<button class="chip ${g === libGroup ? "on" : ""}" data-g="${g}">${g}</button>`).join("")}</div>
+    <div id="list" class="lib-list"></div>
+    <div class="btns"><button class="btn ghost" id="x2">Отмена</button></div>`, sh => {
+    const list = $("#list", sh), q = $("#q", sh);
+    const draw = () => {
+      const t = q.value.trim().toLowerCase();
+      let items = t ? groups.flatMap(g => LIB[g].map(x => [...x, g])).filter(x => x[0].toLowerCase().includes(t)) : LIB[libGroup].map(x => [...x, libGroup]);
+      const seen = new Set(); items = items.filter(x => !seen.has(x[0]) && seen.add(x[0]));
+      const inWo = new Set(S.active.exercises.map(e => e.name));
+      list.innerHTML = items.map((x, k) => `<button class="lib-item" data-k="${k}"><span>${esc(x[0])}${inWo.has(x[0]) ? ' <span class="muted small">· уже есть</span>' : ""}</span><span class="muted small">${t ? esc(x[3]) : x[1] === "time" ? "на время" : x[1] === "bw" ? "свой вес" : ""}</span></button>`).join("")
+        + (t && !items.some(x => x[0].toLowerCase() === t) ? `<button class="lib-item own" data-own="1">＋ Своё упражнение: «${esc(q.value.trim())}»</button>` : "")
+        || `<div class="sub">Ничего не нашёл</div>`;
+      list.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const x = items[+b.dataset.k]; addToWorkout(x[0], x[1], x[2], x[3]); });
+      const own = list.querySelector("[data-own]");
+      if (own) own.onclick = () => ownExerciseSheet(q.value.trim());
+    };
+    sh.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { libGroup = b.dataset.g; sh.querySelectorAll("[data-g]").forEach(c => c.classList.toggle("on", c === b)); q.value = ""; draw(); });
+    q.oninput = draw; $("#x", sh).onclick = closeSheet; $("#x2", sh).onclick = closeSheet;
+    draw();
+  });
+}
+function ownExerciseSheet(name) {
+  sheet(`<h3>«${esc(name)}»</h3><div class="sub">Как считать подходы?</div>
+    <div class="btns"><button class="btn ghost" data-u="kg">Вес × повторы</button><button class="btn ghost" data-u="bw">Только повторы (свой вес)</button>
+    <button class="btn ghost" data-u="time">На время (секунды)</button><button class="btn ghost" id="x">Отмена</button></div>`, sh => {
+    sh.querySelectorAll("[data-u]").forEach(b => b.onclick = () => addToWorkout(name, b.dataset.u, "", "Своё"));
+    $("#x", sh).onclick = addExerciseSheet;
+  });
+}
+function addToWorkout(name, unit, pattern, group) {
+  const [sets, lo, hi] = scheme(S.profile.goal, S.profile.experience, "a", unit);
+  const e = { name, unit, kind: "a", sets, lo, hi, pattern, muscle: group || MUSCLE[pattern] || "", rest: unit === "time" ? 60 : 75 };
+  if (pattern === "forearm") { e.lo = 12; e.hi = 20; }
+  const sg = suggestion(e, lastSets(name));
+  e.log = Array.from({ length: sets }, () => ({ w: null, reps: null, done: false, pw: sg.w, pr: sg.r }));
+  S.active.exercises.push(e); save(); closeSheet(); render(); toast("Добавил ✅");
+  setTimeout(() => document.querySelector("#exs").lastElementChild.scrollIntoView({ behavior: "smooth" }), 100);
+}
+function exMenu(e, i) {
+  const n = S.active.exercises.length;
+  sheet(`<h3>${esc(e.name)}</h3><div class="btns">
+    <button class="btn ghost" id="up" ${i === 0 ? "disabled" : ""}>↑ Поднять выше</button>
+    <button class="btn ghost" id="dn" ${i === n - 1 ? "disabled" : ""}>↓ Опустить ниже</button>
+    <button class="btn ghost" id="sw">⇄ Заменить на другое</button>
+    <button class="btn danger" id="rm">Удалить из тренировки</button>
+    <button class="btn ghost" id="x">Отмена</button></div>`, sh => {
+    const move = d => { const a = S.active.exercises; [a[i], a[i + d]] = [a[i + d], a[i]]; save(); closeSheet(); render();
+      setTimeout(() => document.querySelectorAll("#exs .ex-card")[i + d]?.scrollIntoView({ behavior: "smooth", block: "center" }), 80); };
+    $("#up", sh).onclick = () => i > 0 && move(-1);
+    $("#dn", sh).onclick = () => i < n - 1 && move(1);
+    $("#sw", sh).onclick = () => { closeSheet(); swapSheet(e, i, document.querySelectorAll("#exs .ex-card")[i]); };
+    $("#rm", sh).onclick = () => {
+      const go = () => { S.active.exercises.splice(i, 1); save(); render(); toast("Удалил"); };
+      e.log.some(s => s.done) ? confirmSheet("В упражнении уже есть сделанные подходы. Удалить вместе с ними?", "Удалить", go, true) : (closeSheet(), go());
+    };
+    $("#x", sh).onclick = closeSheet;
+  });
+}
+
+// таймер для упражнений на время (планка и т.п.): старт → обратный отсчёт → сигнал и подход отмечен
+let hold = null;
+function holdTimer(e, j, el) {
+  const row = el.querySelector(`tr[data-j="${j}"]`), inp = row.querySelector("[data-f=reps]");
+  const sec = parseInt(inp.value || inp.placeholder) || e.lo || 30;
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {}
+  stopRest();
+  let left = sec, pre = 3;
+  sheet(`<div class="hold"><div class="sub">${esc(e.name)} · подход ${j + 1}</div><div class="hold-t" id="ht">3</div><div class="sub" id="hs">Приготовься…</div>
+    <div class="bar"><i id="hb"></i></div>
+    <div class="btns"><button class="btn ghost" id="hx">Стоп</button><button class="btn" id="hd">Готово раньше</button></div></div>`, sh => {
+    const done = (secs) => { clearInterval(hold); hold = null; closeSheet(); inp.value = secs; e.log[j].reps = secs; save(); toggleSet(e, j, el); };
+    $("#hx", sh).onclick = () => { clearInterval(hold); hold = null; closeSheet(); };
+    $("#hd", sh).onclick = () => done(Math.max(1, sec - Math.max(0, left)));
+    clearInterval(hold);
+    hold = setInterval(() => {
+      if (!sh.isConnected) return clearInterval(hold);
+      if (pre > 1) { pre--; $("#ht", sh).textContent = pre; return; }
+      if (pre === 1) { pre = 0; $("#hs", sh).textContent = "Держи! 💪"; $("#ht", sh).textContent = mmss(left); return; }
+      left--;
+      $("#ht", sh).textContent = mmss(Math.max(0, left));
+      $("#hb", sh).style.width = `${(1 - left / sec) * 100}%`;
+      if (left <= 0) { beep(); done(sec); }
+    }, 1000);
+  });
 }
 
 function finishWorkout() {
