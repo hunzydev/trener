@@ -762,8 +762,26 @@ async function api(path, body, retried) {
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) throw new Error("Неверный код доступа. Возьми его у бота командой /app");
   if (!r.ok) throw new Error(j.error || "Ошибка сервера " + r.status);
+  if (path !== "/report") flushReports();
   return j;
 }
+
+// журнал недоработок: сбои приложения копятся здесь и уходят на Samsung (бот покажет их в /ideas и в недельном отчёте)
+function report(text, kind = "error") {
+  if (!text) return;
+  S.reports = S.reports || [];
+  if (S.reports.some(r => r.text === text) || S.reports.length > 30) return;
+  S.reports.push({ text: String(text).slice(0, 280), kind }); save();
+}
+let flushing = false;
+async function flushReports() {
+  if (flushing || !S.reports?.length || !S.api?.key) return;
+  flushing = true;
+  try { while (S.reports.length) { await api("/report", S.reports[0]); S.reports.shift(); save(); } } catch {}
+  flushing = false;
+}
+addEventListener("error", e => report(`Ошибка в приложении: ${e.message} (${(e.filename || "").split("/").pop()}:${e.lineno})`));
+addEventListener("unhandledrejection", e => report(`Ошибка в приложении: ${e.reason?.message || e.reason}`));
 
 function coachContext() {
   const p = S.profile;
@@ -856,7 +874,8 @@ async function sendChat(text) {
     const changed = applyProfile(r.profile);
     S.chat.push({ role: "assistant", content: r.reply });
     if (changed.length) S.chat.push({ role: "sys", content: "👤 Обновил профиль" });
-  } catch (e) { S.chat.push({ role: "sys", content: "⚠️ " + e.message }); }
+    if (r.noted) S.chat.push({ role: "sys", content: "🛠 Записал в список доработок" });
+  } catch (e) { S.chat.push({ role: "sys", content: "⚠️ " + e.message }); report("Чат тренера: " + e.message); }
   busy = false; save(); if (tab === "coach") render();
 }
 
@@ -896,7 +915,7 @@ async function sendPhoto(file) {
       const lines = Object.keys(BODY_NAMES).filter(k => r[k] > 0).map(k => `${BODY_NAMES[k][0]}: ${fmtW(r[k])} ${BODY_NAMES[k][1]}`.trim());
       S.chat.push({ role: "assistant", content: `📋 Записал из анализа:\n${lines.join("\n")}\n\n${r.summary || ""}\n\nЕсли цифра прочиталась неверно — напиши правильную, например «жир 17%».` });
     }
-  } catch (e) { S.chat.push({ role: "sys", content: "⚠️ " + e.message }); }
+  } catch (e) { S.chat.push({ role: "sys", content: "⚠️ " + e.message }); report("Фото анализа: " + e.message); }
   busy = false; save(); if (tab === "coach") render();
 }
 
