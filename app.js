@@ -867,14 +867,14 @@ function renderCoach(app) {
 async function sendChat(text) {
   text = (text || "").trim();
   if (!text || busy) return;
-  const hist = S.chat.filter(m => (m.role === "user" || m.role === "assistant") && !m.img).slice(-10).map(m => ({ role: m.role, content: m.content }));
+  const hist = S.chat.filter(m => (m.role === "user" || m.role === "assistant") && !m.img).slice(-20).map(m => ({ role: m.role, content: m.content }));
   S.chat.push({ role: "user", content: text }); busy = true; save(); render();
   try {
     const r = await api("/chat", { text, context: coachContext(), history: hist });
     const changed = applyProfile(r.profile);
     S.chat.push({ role: "assistant", content: r.reply });
     if (changed.length) S.chat.push({ role: "sys", content: "👤 Обновил профиль" });
-    if (r.noted) S.chat.push({ role: "sys", content: "🛠 Записал в список доработок" });
+    (r.notes || []).forEach(n => S.chat.push({ role: "sys", content: n }));
   } catch (e) { S.chat.push({ role: "sys", content: "⚠️ " + e.message }); report("Чат тренера: " + e.message); }
   busy = false; save(); if (tab === "coach") render();
 }
